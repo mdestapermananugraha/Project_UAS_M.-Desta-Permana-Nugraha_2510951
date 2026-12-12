@@ -89,4 +89,4 @@ class PinjamController extends Controller
         return redirect()->route('katalog')
             ->with('success', 'Peminjaman berhasil diajukan! Silakan ambil alat ke petugas.');
     }
-}
+} 
