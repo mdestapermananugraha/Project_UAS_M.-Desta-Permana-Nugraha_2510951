@@ -1,92 +1,32 @@
 <?php
 
-namespace App\Http\Controllers;
+namespace App\Http\Controllers\Admin;
 
-use App\Models\AlatOlahraga;
-use App\Models\DetailPeminjaman;
+use App\Http\Controllers\Controller;
 use App\Models\Peminjaman;
-use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 
-class PinjamController extends Controller
+class PeminjamanController extends Controller
 {
-    public function keranjang()
+    public function index()
     {
-        $keranjang = session('keranjang', []);
-        return view('user.keranjang', compact('keranjang'));
+        $peminjaman = Peminjaman::with(['user', 'detail.alat'])
+            ->latest()
+            ->get();
+
+        return view('admin.peminjaman.index', compact('peminjaman'));
     }
 
-    public function tambahKeranjang(AlatOlahraga $alat)
+    public function kembalikan(Peminjaman $peminjaman)
     {
-        if ($alat->stok < 1) {
-            return back()->with('error', 'Stok alat habis!');
-        }
-
-        $keranjang = session('keranjang', []);
-        $id = $alat->id;
-
-        if (isset($keranjang[$id])) {
-            if ($keranjang[$id]['jumlah'] < $alat->stok) {
-                $keranjang[$id]['jumlah']++;
-            } else {
-                return back()->with('error', 'Jumlah melebihi sisa stok tersedia.');
+        if ($peminjaman->status === 'dipinjam') {
+            foreach ($peminjaman->detail as $item) {
+                $item->alat->increment('stok', $item->jumlah);
             }
-        } else {
-            $keranjang[$id] = [
-                'id'        => $alat->id,
-                'nama_alat' => $alat->nama_alat,
-                'stok'      => $alat->stok,
-                'jumlah'    => 1,
-            ];
+
+            $peminjaman->update(['status' => 'dikembalikan']);
         }
 
-        session(['keranjang' => $keranjang]);
-        return back()->with('success', $alat->nama_alat . ' masuk ke keranjang!');
+        return redirect()->route('admin.peminjaman.index')
+            ->with('success', 'Alat untuk kode ' . $peminjaman->kode_pinjam . ' berhasil dikembalikan & stok bertambah!');
     }
-
-    public function hapusKeranjang($id)
-    {
-        $keranjang = session('keranjang', []);
-        unset($keranjang[$id]);
-        session(['keranjang' => $keranjang]);
-
-        return back()->with('success', 'Alat dihapus dari keranjang.');
-    }
-
-    public function ajukanPinjam()
-    {
-        $keranjang = session('keranjang', []);
-
-        if (empty($keranjang)) {
-            return back()->with('error', 'Keranjang pinjam masih kosong.');
-        }
-
-        DB::transaction(function () use ($keranjang) {
-            $peminjaman = Peminjaman::create([
-                'user_id'     => Auth::id(),
-                'kode_pinjam' => 'PJM-' . strtoupper(Str::random(6)),
-                'status'      => 'dipinjam',
-            ]);
-
-            foreach ($keranjang as $item) {
-                $alat = AlatOlahraga::findOrFail($item['id']);
-
-                if ($alat->stok >= $item['jumlah']) {
-                    DetailPeminjaman::create([
-                        'peminjaman_id'    => $peminjaman->id,
-                        'alat_olahraga_id' => $alat->id,
-                        'jumlah'           => $item['jumlah'],
-                    ]);
-
-                    $alat->decrement('stok', $item['jumlah']);
-                }
-            }
-        });
-
-        session()->forget('keranjang');
-
-        return redirect()->route('katalog')
-            ->with('success', 'Peminjaman berhasil diajukan! Silakan ambil alat ke petugas.');
-    }
-} 
+}
